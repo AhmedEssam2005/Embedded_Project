@@ -1,0 +1,33 @@
+0	1	mikroCPIC1618.exe -MSF -DBG -pP16F877A -DL -O11101114 -fo16 -N"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\MyProject.mcppi" -SP"C:\Users\Public\Documents\Mikroelektronika\mikroC PRO for PIC\Defs\" -SP"C:\Users\Public\Documents\Mikroelektronika\mikroC PRO for PIC\Uses\P16\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\APP\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\HAL\LED\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\MCAL\EXT_INT\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\MCAL\GPIO\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\MCAL\INTERRUPT_MANAGER\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\MCAL\TIMER_0\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\MCAL\USART\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\MCAL\ADC\" -SP"E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\MCAL\SENSORS\" -IP"C:\Users\Public\Documents\Mikroelektronika\mikroC PRO for PIC\Uses\P16\" "main.c" "LED.c" "EXT_INT.c" "GPIO.c" "Interrupt_Manager.c" "Sensors.c" "TIMER_0.c" "USART.c" "__Lib_Math.mcl" "__Lib_MathDouble.mcl" "__Lib_System.mcl" "__Lib_Delays.mcl" "__Lib_UART_c67.mcl"	 
+hint: 0	1139	Available RAM: 352 [bytes], Available ROM: 8192 [bytes]	 
+hint: 47	1354	 warning: "/*" within comment	E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\APP\main.c
+hint: 64	1354	 warning: "/*" within comment     /*void Timer_task(){  ue(LED_PORT, LED_PIN, GPIO_LOW);  W);   empty	E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\APP\main.c
+hint: 27	1354	 warning: "/*" within comment	E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\APP\main.c
+hint: 29	1354	 warning: "/*" within comment     /*void Timer_task(){  ue(LED_PORT, LED_PIN, GPIO_LOW);  W);   empty  ED OFF	E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\APP\main.c
+hint: 36	1354	 warning: "/*" within comment	E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\APP\main.c
+hint: 37	1354	 warning: "/*" within comment     /*void Timer_task(){  ue(LED_PORT, LED_PIN, GPIO_LOW);  W);   Ó	E:\ES_Course_Labs-main (1)\ES_Course_Labs-main\APP\main.c
+diagnostics: 0	122	Compilation Started	std_types.h
+warning: 454	1509	Generated baud rate is 9615 bps (error = 0.16 percent)	main.c
+diagnostics: 574	123	Compiled Successfully	main.c
+diagnostics: 0	122	Compilation Started	std_types.h
+diagnostics: 27	123	Compiled Successfully	LED.c
+hint: 21	1164	Variable 'current' has been eliminated by optimizer	LED.c
+diagnostics: 0	122	Compilation Started	std_types.h
+diagnostics: 69	123	Compiled Successfully	EXT_INT.c
+diagnostics: 0	122	Compilation Started	std_types.h
+diagnostics: 138	123	Compiled Successfully	GPIO.c
+diagnostics: 0	122	Compilation Started	std_types.h
+diagnostics: 29	123	Compiled Successfully	Interrupt_Manager.c
+diagnostics: 0	122	Compilation Started	std_types.h
+diagnostics: 32	123	Compiled Successfully	Sensors.c
+diagnostics: 0	122	Compilation Started	std_types.h
+diagnostics: 62	123	Compiled Successfully	TIMER_0.c
+diagnostics: 0	122	Compilation Started	std_types.h
+diagnostics: 109	123	Compiled Successfully	USART.c
+diagnostics: 0	127	All files Compiled in 1031 ms	 
+hint: 0	1144	Used RAM (bytes): 45 (13%)  Free RAM (bytes): 307 (87%)	Used RAM (bytes): 45 (13%)  Free RAM (bytes): 307 (87%)
+hint: 0	1144	Used ROM (program words): 1520 (19%)  Free ROM (program words): 6672 (81%)	Used ROM (program words): 1520 (19%)  Free ROM (program words): 6672 (81%)
+diagnostics: 0	125	Project Linked Successfully	MyProject.mcppi
+diagnostics: 0	128	Linked in 47 ms	 
+diagnostics: 0	129	Project 'MyProject.mcppi' completed: 1219 ms	 
+diagnostics: 0	103	Finished successfully: 17 May 2026, 22:02:51	MyProject.mcppi

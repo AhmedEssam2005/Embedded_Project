@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SecureWatch — Home Security Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg-base:     #060a0e; --bg-surface:  #0c1016; --bg-elevated: #131a22; --bg-card:     #0f1520;
+    --border:      rgba(255,255,255,0.07); --border-em:   rgba(255,255,255,0.14);
+    --text-primary:#dde6f0; --text-sec:    #6b7d8f; --text-muted:  #3d5066;
+    --amber:       #f0a500; --amber-dim:   #7a5200; --amber-glow:  rgba(240,165,0,0.12);
+    --green:       #00d97e; --green-dim:   #004d2c; --green-glow:  rgba(0,217,126,0.1);
+    --red:         #ff4455; --red-glow:    rgba(255,68,85,0.12);
+    --blue:        #3b9eff; --blue-glow:   rgba(59,158,255,0.1); --teal:        #00c4b4;
+    --font-ui:     'Exo 2', sans-serif; --font-mono:   'Share Tech Mono', monospace;
+    --radius:      8px; --radius-lg:   14px;
+  }
+  body { font-family: var(--font-ui); background: var(--bg-base); color: var(--text-primary); min-height: 100vh; overflow-x: hidden; }
+  body::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(59,158,255,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(59,158,255,0.025) 1px, transparent 1px);
+    background-size: 40px 40px; z-index: 0;
+  }
+  .app { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 0 20px 40px; }
+  .header { 
+    display: flex; align-items: center; justify-content: space-between; 
+    padding: 20px 0 24px; border-bottom: 1px solid var(--border); 
+    transition: all 0.3s;
+  }
+  .header-left { display: flex; align-items: center; gap: 16px; }
+  .logo-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--bg-elevated); border: 1px solid var(--border-em); display: flex; align-items: center; justify-content: center; }
+  .logo-icon svg { width: 22px; height: 22px; }
+  .logo-text { font-size: 20px; font-weight: 700; letter-spacing: 0.05em; }
+  .logo-text span { color: var(--amber); }
+  .logo-sub { font-size: 11px; color: var(--text-muted); letter-spacing: 0.12em; text-transform: uppercase; font-family: var(--font-mono); }
+  .header-right { display: flex; align-items: center; gap: 20px; }
+  .live-clock { font-family: var(--font-mono); font-size: 13px; color: var(--text-sec); }
+  .conn-badge { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 30px; border: 1px solid var(--border-em); background: var(--bg-elevated); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-sec); transition: all 0.2s; }
+  .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); transition: all 0.4s; }
+  .conn-badge.connected .conn-dot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .conn-badge.connecting .conn-dot { background: var(--amber); animation: pulse-dot 1s infinite; }
+  .conn-badge.connected { color: var(--green); border-color: rgba(0,217,126,0.3); }
+  @keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+  .alert-banner { margin-top: 18px; background: var(--red-glow); border: 1px solid rgba(255,68,85,0.35); border-radius: var(--radius-lg); padding: 14px 20px; display: none; align-items: center; gap: 14px; animation: banner-flash 0.8s infinite alternate; }
+  .alert-banner.show { display: flex; }
+  @keyframes banner-flash { from { border-color: rgba(255,68,85,0.35); background: rgba(255,68,85,0.08); } to { border-color: rgba(255,68,85,0.7); background: rgba(255,68,85,0.16); } }
+  .alert-icon { font-size: 20px; flex-shrink: 0; }
+  .alert-text { font-weight: 600; font-size: 14px; color: var(--red); letter-spacing: 0.04em; }
+  .alert-sub { font-size: 12px; color: rgba(255,68,85,0.7); margin-top: 2px; }
+  .section-label { font-size: 10px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-muted); font-family: var(--font-mono); margin: 28px 0 14px; display: flex; align-items: center; gap: 10px; }
+  .section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .ml-status-card { border-radius: var(--radius-lg); border: 1px solid var(--border-em); background: var(--bg-card); padding: 28px 32px; display: flex; align-items: center; justify-content: space-between; gap: 24px; transition: all 0.5s; position: relative; overflow: hidden; }
+  .ml-status-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--green); transition: background 0.5s; }
+  .ml-status-card.alert { border-color: rgba(255,68,85,0.35); background: linear-gradient(135deg, rgba(255,68,85,0.06) 0%, var(--bg-card) 60%); }
+  .ml-status-card.alert::before { background: var(--red); }
+  .ml-status-card.clear { border-color: rgba(0,217,126,0.2); background: linear-gradient(135deg, rgba(0,217,126,0.04) 0%, var(--bg-card) 60%); }
+  .ml-left { display: flex; flex-direction: column; gap: 6px; }
+  .ml-label { font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-muted); font-family: var(--font-mono); }
+  .ml-prediction { font-size: 42px; font-weight: 700; letter-spacing: 0.04em; color: var(--green); transition: color 0.4s; font-family: var(--font-mono); line-height: 1; }
+  .ml-prediction.alert { color: var(--red); animation: text-flicker 0.6s infinite alternate; }
+  @keyframes text-flicker { from { opacity: 1; } to { opacity: 0.75; } }
+  .ml-confidence { font-family: var(--font-mono); font-size: 13px; color: var(--text-sec); }
+  .ml-confidence span { color: var(--text-primary); font-size: 16px; }
+  .ml-right { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+  .ml-time { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+  .confidence-bar-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 180px; }
+  .confidence-bar-label { font-size: 11px; color: var(--text-sec); font-family: var(--font-mono); }
+  .confidence-bar-bg { width: 100%; height: 6px; border-radius: 99px; background: var(--bg-elevated); overflow: hidden; }
+  .confidence-bar-fill { height: 100%; border-radius: 99px; background: var(--green); width: 0%; transition: width 0.6s ease, background 0.4s; }
+  .confidence-bar-fill.alert { background: var(--red); }
+  .sensors-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .sensor-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 22px 24px; transition: border-color 0.3s, box-shadow 0.3s; position: relative; overflow: hidden; }
+  .sensor-card:hover { border-color: var(--border-em); }
+  .sensor-card.active { border-color: rgba(240,165,0,0.3); }
+  .sensor-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .sensor-tag { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-sec); font-family: var(--font-mono); }
+  .sensor-icon { width: 30px; height: 30px; border-radius: 7px; display: flex; align-items: center; justify-content: center; }
+  .sensor-icon svg { width: 16px; height: 16px; }
+  .sensor-icon.sound  { background: rgba(59,158,255,0.12);  color: var(--blue); }
+  .sensor-icon.motion { background: rgba(240,165,0,0.12);   color: var(--amber); }
+  .sensor-icon.gas    { background: rgba(0,196,180,0.12);   color: var(--teal); }
+  .sensor-icon.face   { background: rgba(255,68,85,0.12);   color: var(--red); }
+  .sensor-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); transition: all 0.3s; }
+  .sensor-status-dot.on  { background: var(--green); box-shadow: 0 0 5px var(--green); }
+  .sensor-status-dot.warn { background: var(--amber); box-shadow: 0 0 5px var(--amber); }
+  /* Binary sensor state display (shared by sound, motion, gas) */
+  .binary-state { font-family: var(--font-mono); font-size: 30px; font-weight: 400; color: var(--text-muted); transition: color 0.3s; letter-spacing: 0.06em; }
+  .binary-state.detected { color: var(--amber); animation: binary-flash 0.5s infinite alternate; }
+  .binary-state.danger   { color: var(--red);   animation: binary-flash 0.5s infinite alternate; }
+  @keyframes binary-flash { from { opacity: 1; } to { opacity: 0.5; } }
+  .binary-counter { margin-top: 6px; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+  .sensor-bar-wrap { margin-top: 22px; height: 3px; border-radius: 99px; background: var(--bg-elevated); overflow: hidden; }
+  .sensor-bar-fill { height: 100%; border-radius: 99px; background: var(--blue); transition: width 0.5s ease, background 0.3s; }
+  .bottom-grid { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+  .chart-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 22px 24px; }
+  .chart-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .chart-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+  .chart-legend { display: flex; gap: 14px; font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+  .chart-legend span { display: flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .chart-wrap { position: relative; height: 180px; }
+  .actuator-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 22px 24px; }
+  .actuator-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .actuator-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+  .actuator-note { font-size: 11px; color: var(--text-muted); }
+  .actuator-items { display: flex; flex-direction: column; gap: 14px; }
+  .actuator-item { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-elevated); transition: border-color 0.3s; }
+  .actuator-item.on { border-color: rgba(240,165,0,0.3); background: rgba(240,165,0,0.05); }
+  .actuator-item-left { display: flex; align-items: center; gap: 12px; }
+  .actuator-item-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--bg-surface); }
+  .actuator-item-icon svg { width: 18px; height: 18px; }
+  .actuator-item-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+  .actuator-item-status { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+  .actuator-item-status.on { color: var(--amber); }
+  .toggle-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .toggle { position: relative; width: 48px; height: 26px; cursor: pointer; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-track { position: absolute; inset: 0; background: var(--bg-surface); border: 1px solid var(--border-em); border-radius: 99px; transition: all 0.3s; }
+  .toggle input:checked + .toggle-track { background: var(--amber); border-color: var(--amber); }
+  .toggle-thumb { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-muted); transition: all 0.3s; }
+  .toggle input:checked ~ .toggle-thumb { left: 25px; background: var(--bg-base); }
+
+  /* Sending state: dim the toggle while the request is in-flight */
+  .toggle.sending { opacity: 0.45; pointer-events: none; }
+  /* API error flash */
+  .actuator-item.api-error { border-color: rgba(255,68,85,0.5) !important; animation: err-flash 0.4s 2; }
+  @keyframes err-flash { 0%,100% { background: var(--bg-elevated); } 50% { background: rgba(255,68,85,0.1); } }
+
+  .btn-activate-all { margin-top: 18px; width: 100%; padding: 13px; border-radius: var(--radius); border: 1px solid var(--border-em); background: transparent; font-family: var(--font-ui); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-sec); cursor: pointer; transition: all 0.2s; }
+  .btn-activate-all:hover { background: var(--bg-elevated); color: var(--text-primary); }
+  .btn-activate-all.armed { border-color: rgba(255,68,85,0.5); color: var(--red); background: rgba(255,68,85,0.06); }
+  .btn-activate-all.armed:hover { background: rgba(255,68,85,0.12); }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg-surface); }
+  ::-webkit-scrollbar-thumb { background: var(--bg-elevated); border-radius: 99px; }
+  .last-update { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+  .update-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
+  .update-dot.live { background: var(--green); animation: pulse-dot 1.5s infinite; }
+  @media (max-width: 1024px) { .sensors-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 860px) { .bottom-grid { grid-template-columns: 1fr; } .ml-status-card { flex-direction: column; align-items: flex-start; } .ml-right { align-items: flex-start; } .confidence-bar-wrap { min-width: unset; width: 100%; } .header-right .live-clock { display: none; } }
+  @media (max-width: 560px) { .sensors-grid { grid-template-columns: 1fr; } .ml-prediction { font-size: 30px; } }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header class="header">
+    <div class="header-left">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color: var(--amber)">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="logo-text">SECURE<span>WATCH</span></div>
+        <div class="logo-sub">Home Security Operations</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="live-clock" id="live-clock">--:--:--</div>
+      <div class="conn-badge" id="conn-badge">
+        <div class="conn-dot" id="conn-dot"></div>
+        <span id="conn-text">DISCONNECTED</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="alert-banner" id="alert-banner">
+    <div class="alert-icon">⚠️</div>
+    <div>
+      <div class="alert-text">SECURITY INCIDENT DETECTED</div>
+      <div class="alert-sub" id="alert-sub">Confidence: 94%. Triggered at 14:02. Verify and respond.</div>
+    </div>
+  </div>
+
+  <div class="section-label">Real-time Analysis</div>
+
+  <div class="ml-status-card clear" id="ml-card">
+    <div class="ml-left">
+      <div class="ml-label">Threat Classification Model</div>
+      <div class="ml-prediction" id="ml-prediction">CLEAR</div>
+    </div>
+    <div class="ml-right">
+      <div class="last-update">
+        <div class="update-dot" id="update-dot"></div>
+        <span id="last-update-text">Waiting for data...</span>
+      </div>
+      <div class="confidence-bar-wrap">
+        <div style="display: flex; justify-content: space-between; width: 100%; align-items: baseline;">
+          <span class="confidence-bar-label">Confidence Score</span>
+          <div class="ml-confidence" id="ml-conf-val">0%</div>
+        </div>
+        <div class="confidence-bar-bg">
+          <div class="confidence-bar-fill" id="conf-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-label">Sensor Telemetry</div>
+
+  <div class="sensors-grid">
+
+    <!-- Sound Sensor (binary) -->
+    <div class="sensor-card" id="sound-card">
+      <div class="sensor-card-head">
+        <div class="sensor-tag">
+          <div class="sensor-icon sound">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            </svg>
+          </div>
+          Sound
+        </div>
+        <div class="sensor-status-dot on" id="sound-dot"></div>
+      </div>
+      <div class="binary-state" id="sound-state">NO SOUND</div>
+      <div class="binary-counter" id="sound-counter">Events this session: —</div>
+      <div class="sensor-bar-wrap">
+        <div class="sensor-bar-fill" id="sound-bar" style="width:0%; background: var(--blue);"></div>
+      </div>
+    </div>
+
+    <!-- Motion Sensor (binary) -->
+    <div class="sensor-card" id="motion-card">
+      <div class="sensor-card-head">
+        <div class="sensor-tag">
+          <div class="sensor-icon motion">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 3l14 9-14 9V3z"/>
+            </svg>
+          </div>
+          Motion
+        </div>
+        <div class="sensor-status-dot" id="motion-dot"></div>
+      </div>
+      <div class="binary-state" id="motion-state">NO MOTION</div>
+      <div class="binary-counter" id="motion-counter">Events this session: —</div>
+      <div class="sensor-bar-wrap">
+        <div class="sensor-bar-fill" id="motion-bar" style="width:0%; background: var(--amber);"></div>
+      </div>
+    </div>
+
+    <!-- Gas Sensor (binary) -->
+    <div class="sensor-card" id="gas-card">
+      <div class="sensor-card-head">
+        <div class="sensor-tag">
+          <div class="sensor-icon gas">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2c0 0-5 4.5-5 9a5 5 0 0 0 10 0c0-4.5-5-9-5-9z"/>
+              <path d="M12 12c0 0-2 1.5-2 3a2 2 0 0 0 4 0c0-1.5-2-3-2-3z"/>
+            </svg>
+          </div>
+          Gas
+        </div>
+        <div class="sensor-status-dot on" id="gas-dot"></div>
+      </div>
+      <div class="binary-state" id="gas-state">NO GAS</div>
+      <div class="binary-counter" id="gas-counter">Events this session: —</div>
+      <div class="sensor-bar-wrap">
+        <div class="sensor-bar-fill" id="gas-bar" style="width:0%; background: var(--teal);"></div>
+      </div>
+    </div>
+
+    <!-- Face Detection (binary, ml_output) -->
+    <div class="sensor-card" id="face-card">
+      <div class="sensor-card-head">
+        <div class="sensor-tag">
+          <div class="sensor-icon face">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M8 14c-2.5 1-4 3-4 5h16c0-2-1.5-4-4-5"/>
+              <path d="M9 9.5c.5.5 1 .5 1.5.5s1 0 1.5-.5"/>
+            </svg>
+          </div>
+          Face
+        </div>
+        <div class="sensor-status-dot" id="face-dot"></div>
+      </div>
+      <div class="binary-state" id="face-state">NO FACE</div>
+      <div class="binary-counter" id="face-counter">Events this session: —</div>
+      <div class="sensor-bar-wrap">
+        <div class="sensor-bar-fill" id="face-bar" style="width:0%; background: var(--red);"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="section-label">Operations</div>
+
+  <div class="bottom-grid">
+    <div class="chart-card">
+      <div class="chart-card-head">
+        <div class="chart-title">Sensor Event History</div>
+        <div class="chart-legend">
+          <span><div class="legend-dot" style="background: var(--blue);"></div> Sound</span>
+          <span><div class="legend-dot" style="background: var(--amber);"></div> Motion</span>
+          <span><div class="legend-dot" style="background: var(--teal);"></div> Gas</span>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="history-chart"></canvas>
+      </div>
+    </div>
+
+    <div class="actuator-card">
+      <div class="actuator-head">
+        <div class="actuator-title">Controls</div>
+        <div class="actuator-note">Requires elevated privs</div>
+      </div>
+      <div class="actuator-items">
+
+        <!-- Gas Valve -->
+        <div class="actuator-item" id="gas-valve-item">
+          <div class="actuator-item-left">
+            <div class="actuator-item-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--teal)">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+              </svg>
+            </div>
+            <div>
+              <div class="actuator-item-name">Gas Valve</div>
+              <div class="actuator-item-status" id="gas-valve-status">CLOSED</div>
+            </div>
+          </div>
+          <label class="toggle" id="gas-valve-toggle-wrap">
+            <input type="checkbox" id="gas-valve-toggle">
+            <div class="toggle-track"></div>
+            <div class="toggle-thumb"></div>
+          </label>
+        </div>
+
+        <!-- LED Indicator -->
+        <div class="actuator-item" id="led-item">
+          <div class="actuator-item-left">
+            <div class="actuator-item-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--amber)">
+                <circle cx="12" cy="12" r="5"/>
+                <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+              </svg>
+            </div>
+            <div>
+              <div class="actuator-item-name">LED Indicator</div>
+              <div class="actuator-item-status" id="led-status">OFF</div>
+            </div>
+          </div>
+          <label class="toggle" id="led-toggle-wrap">
+            <input type="checkbox" id="led-toggle">
+            <div class="toggle-track"></div>
+            <div class="toggle-thumb"></div>
+          </label>
+        </div>
+
+
+        <div class="actuator-item" id="armed-item">
+          <div class="actuator-item-left">
+            <div class="actuator-item-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: #ff4d4d">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="actuator-item-name">System Armed</div>
+              <div class="actuator-item-status" id="armed-status">DISARMED</div>
+            </div>
+          </div>
+          <label class="toggle" id="armed-toggle-wrap">
+            <input type="checkbox" id="armed-toggle">
+            <div class="toggle-track"></div>
+            <div class="toggle-thumb"></div>
+          </label>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let histChart;
+  let motionEventCount = 0;
+  let soundEventCount  = 0;
+  let gasEventCount    = 0;
+  let faceEventCount   = 0;
+  const historyData = { labels: [], sound: [], motion: [], gas: [] };
+
+  // Shared with the module script below — driven by intruder/state MQTT topic
+  window.latestIntruderState = { state: 0 };
+
+  function tickClock() {
+    const now = new Date();
+    document.getElementById('live-clock').textContent = now.toLocaleTimeString('en-GB', { hour12: false }) + ' UTC' + (now.getTimezoneOffset() < 0 ? '+' : '-') + String(Math.abs(now.getTimezoneOffset() / 60)).padStart(2,'0');
+  }
+  setInterval(tickClock, 1000);
+  tickClock();
+
+  function initChart() {
+    const ctx = document.getElementById('history-chart').getContext('2d');
+    histChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          { label: 'Sound',  data: [], borderColor: '#3b9eff', backgroundColor: 'rgba(59,158,255,0.07)',  borderWidth: 1.5, pointRadius: 0, tension: 0.4, fill: true, yAxisID: 'y' },
+          { label: 'Motion', data: [], borderColor: '#f0a500', backgroundColor: 'rgba(240,165,0,0.07)',   borderWidth: 1.5, pointRadius: 0, tension: 0.4, fill: true, yAxisID: 'y' },
+          { label: 'Gas',    data: [], borderColor: '#00c4b4', backgroundColor: 'rgba(0,196,180,0.07)',   borderWidth: 1.5, pointRadius: 0, tension: 0.4, fill: true, yAxisID: 'y' }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { intersect: false, mode: 'index' },
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { display: false },
+          y: {
+            type: 'linear', display: true, position: 'left',
+            min: -0.1, max: 1.1,
+            ticks: {
+              color: '#6b7d8f',
+              font: { family: "'Share Tech Mono', monospace", size: 10 },
+              callback: v => v === 0 ? 'OFF' : v === 1 ? 'ON' : ''
+            },
+            grid: { color: 'rgba(255,255,255,0.05)' }
+          }
+        }
+      }
+    });
+  }
+  initChart();
+
+  function setConnStatus(status) {
+    const badge = document.getElementById('conn-badge');
+    const text = document.getElementById('conn-text');
+    badge.className = 'conn-badge ' + status;
+    text.textContent = status.toUpperCase();
+  }
+
+  function updateIntruderUI(isAlert) {
+    const timeStr = new Date().toLocaleTimeString('en-GB', { hour12: false });
+    document.getElementById('ml-prediction').textContent = isAlert ? 'INTRUDER DETECTED' : 'CLEAR';
+    document.getElementById('ml-prediction').className   = 'ml-prediction' + (isAlert ? ' alert' : '');
+    document.getElementById('ml-card').className         = 'ml-status-card ' + (isAlert ? 'alert' : 'clear');
+    document.getElementById('alert-banner').className    = 'alert-banner' + (isAlert ? ' show' : '');
+    document.getElementById('alert-sub').textContent     = isAlert
+      ? `Intruder alert triggered at ${timeStr}. Verify and respond.`
+      : 'No threat detected.';
+    document.getElementById('last-update-text').textContent = 'Updated ' + timeStr;
+    document.getElementById('update-dot').className = 'update-dot live';
+  }
+
+  function updateUI(payload) {
+    const { timestamp, sensors } = payload;
+    const dateObj = new Date(timestamp);
+    const timeStr = dateObj.toLocaleTimeString('en-GB', { hour12: false });
+
+    // ── Sound sensor (binary) ────────────────────────────────────────────────
+    const sound = sensors.sound_detected === true || sensors.sound_detected === 1 || sensors.sound_detected === 'true';
+    if (sound) soundEventCount++;
+    const soundStateEl = document.getElementById('sound-state');
+    soundStateEl.textContent  = sound ? 'SOUND DETECTED' : 'NO SOUND';
+    soundStateEl.className    = 'binary-state' + (sound ? ' detected' : '');
+    document.getElementById('sound-dot').className     = 'sensor-status-dot' + (sound ? ' warn' : ' on');
+    document.getElementById('sound-card').className    = 'sensor-card' + (sound ? ' active' : '');
+    document.getElementById('sound-counter').textContent = 'Events this session: ' + soundEventCount;
+    document.getElementById('sound-bar').style.width   = sound ? '100%' : '0%';
+    document.getElementById('sound-bar').style.background = sound ? 'var(--amber)' : 'var(--blue)';
+
+    // ── Motion sensor (binary) ───────────────────────────────────────────────
+    const motion = sensors.motion_detected === true || sensors.motion_detected === 1 || sensors.motion_detected === 'true';
+    if (motion) motionEventCount++;
+    const motionStateEl = document.getElementById('motion-state');
+    motionStateEl.textContent = motion ? 'MOTION DETECTED' : 'NO MOTION';
+    motionStateEl.className   = 'binary-state' + (motion ? ' detected' : '');
+    document.getElementById('motion-dot').className    = 'sensor-status-dot' + (motion ? ' warn' : '');
+    document.getElementById('motion-card').className   = 'sensor-card' + (motion ? ' active' : '');
+    document.getElementById('motion-counter').textContent = 'Events this session: ' + motionEventCount;
+    document.getElementById('motion-bar').style.width  = motion ? '100%' : '0%';
+    document.getElementById('motion-bar').style.background = motion ? 'var(--red)' : 'var(--amber)';
+
+    // ── Gas sensor (binary) ──────────────────────────────────────────────────
+    const gas = sensors.gas_detected === true || sensors.gas_detected === 1 || sensors.gas_detected === 'true';
+    if (gas) gasEventCount++;
+    const gasStateEl = document.getElementById('gas-state');
+    gasStateEl.textContent = gas ? 'GAS DETECTED' : 'NO GAS';
+    gasStateEl.className   = 'binary-state' + (gas ? ' danger' : '');
+    document.getElementById('gas-dot').className    = 'sensor-status-dot' + (gas ? ' warn' : ' on');
+    document.getElementById('gas-card').className   = 'sensor-card' + (gas ? ' active' : '');
+    document.getElementById('gas-counter').textContent = 'Events this session: ' + gasEventCount;
+    document.getElementById('gas-bar').style.width  = gas ? '100%' : '0%';
+    document.getElementById('gas-bar').style.background = gas ? 'var(--red)' : 'var(--teal)';
+
+    // ── Face detection (binary, from sensors/ml_output/data) ────────────────
+    const faceDetected = sensors.face_detected === true || sensors.face_detected === 1 || sensors.face_detected === 'true';
+    if (faceDetected) faceEventCount++;
+    const faceStateEl = document.getElementById('face-state');
+    faceStateEl.textContent = faceDetected ? 'FACE DETECTED' : 'NO FACE';
+    faceStateEl.className   = 'binary-state' + (faceDetected ? ' danger' : '');
+    document.getElementById('face-dot').className    = 'sensor-status-dot' + (faceDetected ? ' warn' : '');
+    document.getElementById('face-card').className   = 'sensor-card' + (faceDetected ? ' active' : '');
+    document.getElementById('face-counter').textContent = 'Events this session: ' + faceEventCount;
+    document.getElementById('face-bar').style.width  = faceDetected ? '100%' : '0%';
+
+    // ── History chart ────────────────────────────────────────────────────────
+    historyData.labels.push(timeStr);
+    historyData.sound.push(sound   ? 1 : 0);
+    historyData.motion.push(motion ? 1 : 0);
+    historyData.gas.push(gas       ? 1 : 0);
+    if (historyData.labels.length > 30) {
+      historyData.labels.shift();
+      historyData.sound.shift();
+      historyData.motion.shift();
+      historyData.gas.shift();
+    }
+    if (histChart) {
+      histChart.data.labels            = historyData.labels;
+      histChart.data.datasets[0].data  = historyData.sound;
+      histChart.data.datasets[1].data  = historyData.motion;
+      histChart.data.datasets[2].data  = historyData.gas;
+      histChart.update('none');
+    }
+  }
+</script>
+
+<script type="module">
+  // ── CONFIGURATION ─────────────────────────────────────────────────────────
+  const REGION           = 'us-east-1';
+  const IOT_ENDPOINT     = 'a1l7epc69d8wl0-ats.iot.us-east-1.amazonaws.com';
+  const IDENTITY_POOL_ID = 'us-east-1:449efd2e-6717-432e-abca-188f4157748d';
+
+  // ↓ Paste your Terraform output value for actuator_api_url here
+  const ACTUATOR_API_URL = 'https://2vbwlvl0il.execute-api.us-east-1.amazonaws.com/prod/actuators';
+  // ─────────────────────────────────────────────────────────────────────────
+
+  // ── ACTUATOR API ──────────────────────────────────────────────────────────
+
+  /**
+   * Sends a POST to the actuator API and updates the UI accordingly.
+   * @param {string}          actuatorType  - e.g. 'gas_valve', 'led'
+   * @param {0|1}             state
+   * @param {HTMLElement}     itemEl        - the .actuator-item div
+   * @param {HTMLElement}     statusEl      - the status text element
+   * @param {HTMLElement}     toggleWrap    - the <label class="toggle"> element
+   * @param {HTMLInputElement} checkbox     - the <input type="checkbox">
+   * @param {string}          onLabel       - text shown when state === 1 (default 'ON')
+   * @param {string}          offLabel      - text shown when state === 0 (default 'OFF')
+   */
+  async function setActuator(actuatorType, state, itemEl, statusEl, toggleWrap, checkbox, onLabel = 'ON', offLabel = 'OFF') {
+    // Disable toggle while request is in-flight
+    toggleWrap.classList.add('sending');
+
+    try {
+      let response;
+      if (actuatorType === "armed") {
+        response = await fetch(ACTUATOR_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ "armed": state }),
+        });
+
+      }
+      else {
+        response = await fetch(ACTUATOR_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ actuator_type: actuatorType, state }),
+        });
+    }
+
+      if (!response.ok) {
+        throw new Error(`API returned ${response.status}`);
+      }
+
+      // Success — update visual state
+      if (state === 1) {
+        itemEl.classList.add('on');
+        statusEl.textContent = onLabel;
+        statusEl.classList.add('on');
+      } else {
+        itemEl.classList.remove('on');
+        statusEl.textContent = offLabel;
+        statusEl.classList.remove('on');
+      }
+
+    } catch (err) {
+      console.error(`Failed to set ${actuatorType}:`, err);
+      // Revert the checkbox to its previous state
+      checkbox.checked = !checkbox.checked;
+      // Flash the card red to signal the error
+      itemEl.classList.add('api-error');
+      itemEl.addEventListener('animationend', () => itemEl.classList.remove('api-error'), { once: true });
+    } finally {
+      toggleWrap.classList.remove('sending');
+    }
+  }
+
+  // Wire up Gas Valve toggle
+  const gasValveToggle     = document.getElementById('gas-valve-toggle');
+  const gasValveItem       = document.getElementById('gas-valve-item');
+  const gasValveStatus     = document.getElementById('gas-valve-status');
+  const gasValveToggleWrap = document.getElementById('gas-valve-toggle-wrap');
+
+  gasValveToggle.addEventListener('change', (e) => {
+    setActuator('gas_valve', e.target.checked ? 1 : 0, gasValveItem, gasValveStatus, gasValveToggleWrap, gasValveToggle, 'OPEN', 'CLOSED');
+  });
+
+  // Wire up LED Indicator toggle
+  const ledToggle     = document.getElementById('led-toggle');
+  const ledItem       = document.getElementById('led-item');
+  const ledStatus     = document.getElementById('led-status');
+  const ledToggleWrap = document.getElementById('led-toggle-wrap');
+
+  ledToggle.addEventListener('change', (e) => {
+    setActuator('led', e.target.checked ? 1 : 0, ledItem, ledStatus, ledToggleWrap, ledToggle, 'ON', 'OFF');
+  });
+
+  const armedToggle     = document.getElementById('armed-toggle');
+  const armedItem       = document.getElementById('armed-item');
+  const armedStatus     = document.getElementById('armed-status');
+  const armedToggleWrap = document.getElementById('armed-toggle-wrap');
+
+  armedToggle.addEventListener('change', (e) => {
+    // Note: Your backend logic expects the 'armed' key. 
+    // Ensure setActuator handles 'armed' by sending {"armed": state} 
+    // instead of {"actuator_type": "armed", "state": state}
+    setActuator('armed', e.target.checked ? 1 : 0, armedItem, armedStatus, armedToggleWrap, armedToggle, 'ARMED', 'DISARMED');
+  });
+
+  // ── MQTT / IOT WEBSOCKETS ─────────────────────────────────────────────────
+
+  const latestReadings = {};
+  // Driven exclusively by the intruder/state topic published by the Pi
+  // Declared on window so the regular script block's updateUI can read it
+
+  async function getCognitoCredentials() {
+    const url     = `https://cognito-identity.${REGION}.amazonaws.com/`;
+    const headers = { 'Content-Type': 'application/x-amz-json-1.1' };
+
+    const idRes  = await fetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'X-Amz-Target': 'AWSCognitoIdentityService.GetId' },
+      body: JSON.stringify({ IdentityPoolId: IDENTITY_POOL_ID }),
+    });
+    const idBody = await idRes.text();
+    if (!idRes.ok) throw new Error(idBody);
+    const { IdentityId } = JSON.parse(idBody);
+
+    const credsRes  = await fetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'X-Amz-Target': 'AWSCognitoIdentityService.GetCredentialsForIdentity' },
+      body: JSON.stringify({ IdentityId }),
+    });
+    const credsBody = await credsRes.text();
+    if (!credsRes.ok) throw new Error(credsBody);
+    const { Credentials: C } = JSON.parse(credsBody);
+
+    return {
+      accessKeyId:     C.AccessKeyId,
+      secretAccessKey: C.SecretKey,
+      sessionToken:    C.SessionToken,
+      expiration:      new Date(C.Expiration * 1000),
+    };
+  }
+
+  async function buildSignedWssUrl(creds) {
+    const { AwsV4Signer } = await import('https://esm.sh/aws4fetch@1.0.18');
+    const signer = new AwsV4Signer({
+      url:             `https://${IOT_ENDPOINT}/mqtt`,
+      method:          'GET',
+      service:         'iotdevicegateway',
+      region:          REGION,
+      accessKeyId:     creds.accessKeyId,
+      secretAccessKey: creds.secretAccessKey,
+      sessionToken:    creds.sessionToken,
+      signQuery:       true,
+    });
+    const { url } = await signer.sign();
+    return url.href.replace(/^https:/, 'wss:');
+  }
+
+  async function initDashboard() {
+    try {
+      setConnStatus('connecting');
+
+      let creds     = await getCognitoCredentials();
+      let signedUrl = await buildSignedWssUrl(creds);
+      const clientId = 'dashboard_user_' + Math.random().toString(16).slice(2, 10);
+
+      const client = mqtt.connect(signedUrl, {
+        clientId,
+        reconnectPeriod: 0,
+        connectTimeout:  10000,
+        protocolVersion: 4,
+        wsOptions: { protocols: ['mqtt'] },
+      });
+
+      client.on('connect', () => {
+        setConnStatus('connected');
+        [
+          'sensors/sound/data',
+          'sensors/motion/data',
+          'sensors/gas/data',
+          'sensors/ml_output/data',
+          'actuators/gas_valve/state',
+          'actuators/led/state',
+          'intruder/state',
+        ].forEach(t => { client.subscribe(t); });
+      });
+
+      client.on('message', (topic, payload) => {
+        try {
+          const data = JSON.parse(payload.toString());
+
+          // ── Intruder state (published by Pi on intruder/state) ──────────────
+          if (topic === 'intruder/state') {
+            window.latestIntruderState = data;
+            updateIntruderUI(data.state === 1);
+            return;
+          }
+
+          // ── Actuator echo-back (broker reflects current actuator states) ────
+          if (topic.startsWith('actuators/')) {
+            const actuatorName = topic.split('/')[1];
+            const state = data.state;
+            if (actuatorName === 'gas_valve') {
+              document.getElementById('gas-valve-toggle').checked = state === 1;
+              document.getElementById('gas-valve-item').classList.toggle('on', state === 1);
+              const gsEl = document.getElementById('gas-valve-status');
+              gsEl.textContent = state === 1 ? 'OPEN' : 'CLOSED';
+              gsEl.classList.toggle('on', state === 1);
+            } else if (actuatorName === 'led') {
+              document.getElementById('led-toggle').checked = state === 1;
+              document.getElementById('led-item').classList.toggle('on', state === 1);
+              const ledEl = document.getElementById('led-status');
+              ledEl.textContent = state === 1 ? 'ON' : 'OFF';
+              ledEl.classList.toggle('on', state === 1);
+            }
+            return;
+          }
+
+          // ── Sensor data ─────────────────────────────────────────────────────
+          const sensorName = topic.split('/')[1];
+          latestReadings[sensorName] = data;
+
+          // Auto gas valve: close on gas HIGH, open on gas LOW
+          if (sensorName === 'gas') {
+            const gasHigh = data.data === 1 || data.data === true;
+            const desiredValveState = gasHigh ? 0 : 1;
+            const currentChecked = document.getElementById('gas-valve-toggle').checked;
+            const currentState   = currentChecked ? 1 : 0;
+            if (desiredValveState !== currentState) {
+              setActuator(
+                'gas_valve', desiredValveState,
+                gasValveItem, gasValveStatus, gasValveToggleWrap, gasValveToggle,
+                'OPEN', 'CLOSED'
+              );
+              // Reflect immediately in the toggle without waiting for the echo
+              gasValveToggle.checked = desiredValveState === 1;
+            }
+          }
+
+          updateUI({
+            timestamp: new Date().toISOString(),
+            sensors: {
+              sound_detected:  latestReadings['sound']?.sound_detected  ?? latestReadings['sound']?.data  ?? false,
+              motion_detected: latestReadings['motion']?.motion_detected ?? latestReadings['motion']?.data ?? false,
+              gas_detected:    latestReadings['gas']?.gas_detected       ?? latestReadings['gas']?.data    ?? false,
+              face_detected:   latestReadings['ml_output']?.data ?? false,
+            },
+          });
+        } catch(e) {
+          console.error('Payload Parse Error:', e);
+        }
+      });
+
+      client.on('close', async () => {
+        setConnStatus('connecting');
+        try {
+          creds = await getCognitoCredentials();
+          client.options.href = await buildSignedWssUrl(creds);
+          setTimeout(() => client.reconnect(), 3000);
+        } catch (e) {
+          setConnStatus('disconnected');
+          console.error('Reconnect failed', e);
+        }
+      });
+
+    } catch (err) {
+      setConnStatus('disconnected');
+      console.error(err);
+    }
+  }
+
+  initDashboard();
+</script>
+</body>
+</html>
